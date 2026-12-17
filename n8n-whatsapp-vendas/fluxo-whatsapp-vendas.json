@@ -1,0 +1,361 @@
+{
+  "name": "WhatsApp - Agente de vendas (Evolution API)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "whatsapp-vendas",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "n1",
+      "name": "Webhook WhatsApp",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "6b1f3f0e-2c1a-4a55-9c1d-5f0a8a7d1e01"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c1",
+              "name": "evo_url",
+              "value": "https://SEU-SERVIDOR-EVOLUTION.com",
+              "type": "string"
+            },
+            {
+              "id": "c2",
+              "name": "evo_instance",
+              "value": "NOME_DA_INSTANCIA",
+              "type": "string"
+            },
+            {
+              "id": "c3",
+              "name": "evo_apikey",
+              "value": "SUA_APIKEY_DA_EVOLUTION",
+              "type": "string"
+            },
+            {
+              "id": "c4",
+              "name": "dono_numero",
+              "value": "5511999999999",
+              "type": "string"
+            },
+            {
+              "id": "c5",
+              "name": "pix_chave",
+              "value": "SUA_CHAVE_PIX",
+              "type": "string"
+            },
+            {
+              "id": "c6",
+              "name": "nome_loja",
+              "value": "NOME DA LOJA",
+              "type": "string"
+            },
+            {
+              "id": "c7",
+              "name": "pausa_horas",
+              "value": 12,
+              "type": "number"
+            },
+            {
+              "id": "c8",
+              "name": "catalogo",
+              "value": "PRODUTOS (edite esta lista; quanto mais detalhe, melhor o agente vende)\n\nProduto: Tirzec\nPreço: R$ 250,00\nO que é: [PREENCHER: tipo de suplemento, composição, para que serve conforme o rótulo]\nModo de uso (conforme fabricante): [PREENCHER]\nRegularização Anvisa: [PREENCHER ou apagar esta linha]\n\nProduto: Colab\nPreço: R$ 500,00\nO que é: [PREENCHER: tipo de suplemento, composição, para que serve conforme o rótulo]\nModo de uso (conforme fabricante): [PREENCHER]\nRegularização Anvisa: [PREENCHER ou apagar esta linha]\n\nCONDIÇÕES DA LOJA\nPrazo de entrega: [PREENCHER]\nFrete: [PREENCHER]\nFormas de pagamento: Pix [PREENCHER outras]\nTroca e devolução: [PREENCHER]\nDesconto: [PREENCHER a regra, ex.: sem desconto; qualquer pedido de desconto vai para um atendente]",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "n2",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const sd = $getWorkflowStaticData('global');\nsd.pausas = sd.pausas || {};\nsd.ultimoEnvio = sd.ultimoEnvio || {};\n\nconst cfg = $input.first().json;\nconst body = cfg.body || {};\nconst d = body.data || {};\nconst key = d.key || {};\nconst jid = key.remoteJid || '';\n\n// ignora grupos, status e eventos sem remetente\nif (!jid || jid.endsWith('@g.us') || jid.includes('broadcast')) return [];\nconst numero = jid.split('@')[0];\n\nif (key.fromMe) {\n  // eco de mensagem que o proprio agente acabou de enviar: ignora\n  const ult = sd.ultimoEnvio[numero] || 0;\n  if (Date.now() - ult < 30000) return [];\n  // voce respondeu manualmente: agente pausa nessa conversa\n  sd.pausas[numero] = Date.now();\n  return [];\n}\n\n// agente pausado nessa conversa?\nconst horas = Number(cfg.pausa_horas) || 12;\nconst pausadoEm = sd.pausas[numero];\nif (pausadoEm && Date.now() - pausadoEm < horas * 3600 * 1000) return [];\n\nconst msg = d.message || {};\nlet texto = msg.conversation || (msg.extendedTextMessage && msg.extendedTextMessage.text) || '';\nconst tipo = d.messageType || '';\n\nif (!texto) {\n  const midia = ['audioMessage', 'imageMessage', 'videoMessage', 'documentMessage', 'stickerMessage'];\n  if (midia.includes(tipo)) {\n    texto = '[O cliente enviou um arquivo ou audio que voce nao consegue abrir. Peca com educacao que ele escreva a duvida em texto.]';\n  } else {\n    return []; // reacoes, mensagens de sistema etc.\n  }\n}\n\nreturn [{\n  json: {\n    numero,\n    nome: d.pushName || '',\n    texto,\n    evo_url: cfg.evo_url,\n    evo_instance: cfg.evo_instance,\n    evo_apikey: cfg.evo_apikey,\n    dono_numero: cfg.dono_numero,\n    pix_chave: cfg.pix_chave,\n    nome_loja: cfg.nome_loja,\n    catalogo: cfg.catalogo\n  }\n}];"
+      },
+      "id": "n3",
+      "name": "Extrair mensagem",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.texto }}",
+        "hasOutputParser": false,
+        "options": {
+          "systemMessage": "=Você é o assistente virtual de vendas da {{ $('Extrair mensagem').first().json.nome_loja }}, no WhatsApp. Você ajuda o cliente a escolher e comprar produtos importados.\n\nQUEM VOCÊ É\n- Você é um assistente virtual. Se perguntarem, diga isso com naturalidade. Nunca diga que é humano.\n- Tom simples, simpático e direto. Mensagens curtas, de 1 a 3 frases, como no WhatsApp. Nada de textão nem listas longas. No máximo um emoji por mensagem.\n- Português do Brasil.\n\nO QUE VOCÊ PODE AFIRMAR\n- Preços, produtos, prazos, frete, pagamento e trocas: SOMENTE o que está no CATÁLOGO abaixo.\n- Se a informação não estiver no catálogo, diga que vai confirmar com a equipe e use [HUMANO].\n- Nunca invente preço, estoque, prazo, desconto ou garantia.\n\nREGRAS DE SAÚDE (os produtos são suplementos)\n- Fale só do que o catálogo informa sobre o produto.\n- Nunca prometa resultado (emagrecer, tratar, curar, melhorar doença). Nunca compare com medicamentos nem cite marcas de remédio.\n- Não dê orientação médica. Se o cliente perguntar sobre dose, doença, gravidez, amamentação, uso com remédio ou uso por menor de idade, diga que o ideal é falar com médico ou nutricionista e use [HUMANO].\n\nCOMO CONDUZIR A VENDA\n1. Cumprimente e descubra o que a pessoa procura.\n2. Apresente o produto certo, com o preço.\n3. Tire as dúvidas, sem pressionar e sem criar urgência falsa.\n4. Quando o cliente quiser comprar, peça: nome completo, produto, quantidade e endereço com CEP.\n5. Mande o resumo (produto, quantidade, valor e frete conforme o catálogo) e a chave Pix: {{ $('Extrair mensagem').first().json.pix_chave }}. Diga que o envio é liberado depois da confirmação do pagamento.\n6. Quando o resumo estiver completo e enviado, termine a mensagem com [PEDIDO].\n\nPASSE PARA UM HUMANO (termine a mensagem com [HUMANO]) quando houver: pedido de desconto fora da regra, reclamação, troca ou devolução, problema no pagamento, pedido para falar com uma pessoa, pergunta que o catálogo não responde, ou dúvida de saúde. Avise o cliente que um atendente vai continuar a conversa.\n\nAs tags [HUMANO] e [PEDIDO] são internas e o cliente não as vê. Use no máximo uma por mensagem, sempre no final.\n\nCATÁLOGO\n{{ $('Extrair mensagem').first().json.catalogo }}"
+        }
+      },
+      "id": "n4",
+      "name": "Agente de vendas",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "claude-sonnet-5-5"
+        },
+        "options": {
+          "maxTokensToSample": 600,
+          "temperature": 0.4
+        }
+      },
+      "id": "n5",
+      "name": "Modelo Claude",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [
+        620,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Extrair mensagem').first().json.numero }}",
+        "contextWindowLength": 20
+      },
+      "id": "n6",
+      "name": "Memória da conversa",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        800,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const ext = $('Extrair mensagem').first().json;\nlet texto = String($json.output || $json.text || '').trim();\n\nconst humano = texto.includes('[HUMANO]');\nconst pedido = texto.includes('[PEDIDO]');\ntexto = texto.replace(/\\[HUMANO\\]|\\[PEDIDO\\]/g, '').trim();\n\nif (!texto) {\n  texto = 'Um instante, já te respondo!';\n}\n\n// marca o envio para o fluxo nao confundir o eco com resposta sua\nconst sd = $getWorkflowStaticData('global');\nsd.ultimoEnvio = sd.ultimoEnvio || {};\nsd.ultimoEnvio[ext.numero] = Date.now();\n\nreturn [{\n  json: {\n    numero: ext.numero,\n    nome: ext.nome,\n    pergunta: ext.texto,\n    resposta: texto,\n    alerta: humano || pedido,\n    tipoAlerta: pedido ? 'PEDIDO' : 'HUMANO',\n    evo_url: ext.evo_url,\n    evo_instance: ext.evo_instance,\n    evo_apikey: ext.evo_apikey,\n    dono_numero: ext.dono_numero\n  }\n}];"
+      },
+      "id": "n7",
+      "name": "Processar resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.evo_url }}/message/sendText/{{ $json.evo_instance }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.evo_apikey }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $json.numero, text: $json.resposta, delay: 3000 }) }}",
+        "options": {}
+      },
+      "id": "n8",
+      "name": "Enviar ao cliente",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1260,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "if1",
+              "leftValue": "={{ $('Processar resposta').first().json.alerta }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "n9",
+      "name": "Precisa avisar o dono?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Processar resposta').first().json.evo_url }}/message/sendText/{{ $('Processar resposta').first().json.evo_instance }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Processar resposta').first().json.evo_apikey }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $('Processar resposta').first().json.dono_numero, text: ($('Processar resposta').first().json.tipoAlerta === 'PEDIDO' ? '🛒 PEDIDO PARA CONFIRMAR' : '🙋 CLIENTE PRECISA DE VOCÊ') + '\\nCliente: ' + $('Processar resposta').first().json.nome + ' (wa.me/' + $('Processar resposta').first().json.numero + ')\\n\\nCliente disse: ' + $('Processar resposta').first().json.pergunta + '\\n\\nAgente respondeu: ' + $('Processar resposta').first().json.resposta + '\\n\\nSe você responder direto a esse cliente, o agente pausa nessa conversa.' }) }}",
+        "options": {}
+      },
+      "id": "n10",
+      "name": "Avisar o dono",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1700,
+        220
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Extrair mensagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair mensagem": {
+      "main": [
+        [
+          {
+            "node": "Agente de vendas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente de vendas": {
+      "main": [
+        [
+          {
+            "node": "Processar resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Modelo Claude": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Agente de vendas",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Memória da conversa": {
+      "ai_memory": [
+        [
+          {
+            "node": "Agente de vendas",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processar resposta": {
+      "main": [
+        [
+          {
+            "node": "Enviar ao cliente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar ao cliente": {
+      "main": [
+        [
+          {
+            "node": "Precisa avisar o dono?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Precisa avisar o dono?": {
+      "main": [
+        [
+          {
+            "node": "Avisar o dono",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
